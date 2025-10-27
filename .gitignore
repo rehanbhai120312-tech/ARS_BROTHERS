@@ -1,0 +1,23 @@
+# Database
+database/*.db
+database/*.db-journal
+database/*.db-shm
+database/*.db-wal
+
+# Uploaded files
+uploads/*
+!uploads/.htaccess
+
+# PHP
+*.log
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# System files
+Thumbs.db
