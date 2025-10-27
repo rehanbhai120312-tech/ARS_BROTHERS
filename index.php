@@ -1,8 +1,67 @@
-<?php /* PHP logic remains the same */ require_once 'common/config.php'; if(!isset($_SESSION['user_id'])){header("Location: login.php");exit();} $user_id=$_SESSION['user_id']; $message='';$message_type=''; if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['join_tournament'])){$tournament_id=$_POST['tournament_id'];$conn->begin_transaction();try{$stmt_tourn=$conn->prepare("SELECT entry_fee FROM tournaments WHERE id = ? FOR UPDATE");$stmt_tourn->bind_param("i",$tournament_id);$stmt_tourn->execute();$tournament=$stmt_tourn->get_result()->fetch_assoc();$stmt_user=$conn->prepare("SELECT wallet_balance FROM users WHERE id = ? FOR UPDATE");$stmt_user->bind_param("i",$user_id);$stmt_user->execute();$user=$stmt_user->get_result()->fetch_assoc();$stmt_check=$conn->prepare("SELECT id FROM participants WHERE user_id = ? AND tournament_id = ?");$stmt_check->bind_param("ii",$user_id,$tournament_id);$stmt_check->execute();$stmt_check->store_result();if($stmt_check->num_rows>0){throw new Exception("You have already joined this tournament.");}if($user['wallet_balance']<$tournament['entry_fee']){throw new Exception("Insufficient wallet balance.");}$new_balance=$user['wallet_balance']-$tournament['entry_fee'];$stmt_update=$conn->prepare("UPDATE users SET wallet_balance = ? WHERE id = ?");$stmt_update->bind_param("di",$new_balance,$user_id);$stmt_update->execute();$stmt_insert=$conn->prepare("INSERT INTO participants (user_id, tournament_id) VALUES (?, ?)");$stmt_insert->bind_param("ii",$user_id,$tournament_id);$stmt_insert->execute();$desc="Entry fee for tournament #".$tournament_id;$stmt_trans=$conn->prepare("INSERT INTO transactions (user_id, amount, type, description) VALUES (?, ?, 'debit', ?)");$stmt_trans->bind_param("ids",$user_id,$tournament['entry_fee'],$desc);$stmt_trans->execute();$conn->commit();$message="Successfully joined tournament!";$message_type='success';}catch(Exception $e){$conn->rollback();$message=$e->getMessage();$message_type='error';}} $tournaments_result = $conn->query("SELECT * FROM tournaments WHERE status = 'Upcoming' ORDER BY match_time ASC"); require_once 'common/header.php'; ?>
+<?php 
+require_once 'common/config.php'; 
+
+if(!isset($_SESSION['user_id'])){
+    header("Location: login.php");
+    exit();
+} 
+
+$user_id=$_SESSION['user_id']; 
+$message='';
+$message_type=''; 
+
+if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['join_tournament'])){
+    $tournament_id=$_POST['tournament_id'];
+    $conn->beginTransaction();
+    
+    try{
+        $stmt_tourn=$conn->prepare("SELECT entry_fee FROM tournaments WHERE id = ?");
+        $stmt_tourn->execute([$tournament_id]);
+        $tournament=$stmt_tourn->fetch(PDO::FETCH_ASSOC);
+        
+        $stmt_user=$conn->prepare("SELECT wallet_balance FROM users WHERE id = ?");
+        $stmt_user->execute([$user_id]);
+        $user=$stmt_user->fetch(PDO::FETCH_ASSOC);
+        
+        $stmt_check=$conn->prepare("SELECT id FROM participants WHERE user_id = ? AND tournament_id = ?");
+        $stmt_check->execute([$user_id,$tournament_id]);
+        
+        if($stmt_check->fetch()){
+            throw new Exception("You have already joined this tournament.");
+        }
+        
+        if($user['wallet_balance']<$tournament['entry_fee']){
+            throw new Exception("Insufficient wallet balance.");
+        }
+        
+        $new_balance=$user['wallet_balance']-$tournament['entry_fee'];
+        $stmt_update=$conn->prepare("UPDATE users SET wallet_balance = ? WHERE id = ?");
+        $stmt_update->execute([$new_balance,$user_id]);
+        
+        $stmt_insert=$conn->prepare("INSERT INTO participants (user_id, tournament_id) VALUES (?, ?)");
+        $stmt_insert->execute([$user_id,$tournament_id]);
+        
+        $desc="Entry fee for tournament #".$tournament_id;
+        $stmt_trans=$conn->prepare("INSERT INTO transactions (user_id, amount, type, description) VALUES (?, ?, 'debit', ?)");
+        $stmt_trans->execute([$user_id,$tournament['entry_fee'],$desc]);
+        
+        $conn->commit();
+        $message="Successfully joined tournament!";
+        $message_type='success';
+    }catch(Exception $e){
+        $conn->rollBack();
+        $message=$e->getMessage();
+        $message_type='error';
+    }
+} 
+
+$tournaments_result = $conn->query("SELECT * FROM tournaments WHERE status = 'Upcoming' ORDER BY match_time ASC"); 
+require_once 'common/header.php'; 
+?>
 <?php if ($message): ?><div class="mb-4 p-4 rounded-lg <?php echo $message_type === 'success' ? 'bg-green-500/10 text-green-300' : 'bg-red-500/10 text-red-300'; ?>"><?php echo htmlspecialchars($message); ?></div><?php endif; ?>
 <div class="space-y-6">
     <h2 class="text-2xl font-bold text-white">Upcoming Tournaments</h2>
-    <?php if ($tournaments_result && $tournaments_result->num_rows > 0): while($t = $tournaments_result->fetch_assoc()): ?>
+    <?php if ($tournaments_result && $tournaments_result->rowCount() > 0): while($t = $tournaments_result->fetch(PDO::FETCH_ASSOC)): ?>
     <!-- NEW CARD DESIGN -->
     <div class="bg-brand-surface rounded-xl shadow-lg border border-gray-700/50 overflow-hidden transform hover:scale-105 hover:border-brand-primary transition-all duration-300">
         <div class="p-5">

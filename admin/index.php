@@ -1,18 +1,17 @@
 <?php
 // admin/index.php (Dashboard)
 
-// CRITICAL FIX: Use __DIR__ to create a reliable path to the header file.
 require_once __DIR__ . '/common/header.php';
 
-// This code will now work because the include chain is fixed and $conn is available.
-$total_users = $conn->query("SELECT COUNT(id) as count FROM users")->fetch_assoc()['count'];
-$total_tournaments = $conn->query("SELECT COUNT(id) as count FROM tournaments")->fetch_assoc()['count'];
+// Dashboard statistics
+$total_users = $conn->query("SELECT COUNT(id) as count FROM users")->fetch(PDO::FETCH_ASSOC)['count'];
+$total_tournaments = $conn->query("SELECT COUNT(id) as count FROM tournaments")->fetch(PDO::FETCH_ASSOC)['count'];
 
 $prize_query = "SELECT COALESCE(SUM(prize_pool), 0) as total FROM tournaments WHERE status = 'Completed'";
-$total_prize_distributed = $conn->query($prize_query)->fetch_assoc()['total'];
+$total_prize_distributed = $conn->query($prize_query)->fetch(PDO::FETCH_ASSOC)['total'];
 
 $revenue_query = "SELECT COALESCE(SUM(prize_pool * (commission_percentage / 100)), 0) as total FROM tournaments WHERE status = 'Completed'";
-$total_revenue = $conn->query($revenue_query)->fetch_assoc()['total'];
+$total_revenue = $conn->query($revenue_query)->fetch(PDO::FETCH_ASSOC)['total'];
 ?>
 
 <h2 class="text-3xl font-bold text-yellow-400 mb-6">Dashboard</h2>

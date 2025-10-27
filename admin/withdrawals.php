@@ -3,54 +3,43 @@
 require_once __DIR__ . '/common/header.php';
 $message = ''; $message_type = '';
 
-// This block handles the "Approve" or "Reject" action from the form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
     $withdrawal_id = (int)$_POST['withdrawal_id'];
     $user_id = (int)$_POST['user_id'];
     $amount = (float)$_POST['amount'];
     $action = $_POST['action'];
 
-    // --- APPROVE LOGIC ---
     if ($action === 'approve') {
-        // Use a database transaction for safety. If any step fails, the whole process is cancelled.
-        $conn->begin_transaction();
+        $conn->beginTransaction();
         try {
-            // 1. Update the withdrawal request to 'completed'
-            $stmt1 = $conn->prepare("UPDATE withdrawals SET status = 'completed', processed_at = NOW() WHERE id = ? AND status = 'pending'");
-            $stmt1->bind_param("i", $withdrawal_id);
-            $stmt1->execute();
+            $stmt1 = $conn->prepare("UPDATE withdrawals SET status = 'completed', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'");
+            $stmt1->execute([$withdrawal_id]);
 
-            // Check if the update was successful before deducting money
-            if ($stmt1->affected_rows > 0) {
-                // 2. Deduct the amount from the user's wallet
+            if ($stmt1->rowCount() > 0) {
                 $stmt2 = $conn->prepare("UPDATE users SET wallet_balance = wallet_balance - ? WHERE id = ?");
-                $stmt2->bind_param("di", $amount, $user_id);
-                $stmt2->execute();
+                $stmt2->execute([$amount, $user_id]);
 
-                // 3. Create a debit transaction record for the user's history
                 $desc = "Withdrawal Processed";
                 $stmt3 = $conn->prepare("INSERT INTO transactions (user_id, amount, type, description) VALUES (?, ?, 'debit', ?)");
-                $stmt3->bind_param("ids", $user_id, $amount, $desc);
-                $stmt3->execute();
+                $stmt3->execute([$user_id, $amount, $desc]);
 
                 $conn->commit();
                 $message = "Withdrawal approved and amount has been debited from user's wallet.";
                 $message_type = 'success';
             } else {
-                $conn->rollback();
+                $conn->rollBack();
                 $message = "This request may have already been processed or an error occurred.";
                 $message_type = 'error';
             }
         } catch (Exception $e) {
-            $conn->rollback();
+            $conn->rollBack();
             $message = "A database error occurred: " . $e->getMessage();
             $message_type = 'error';
         }
-    // --- REJECT LOGIC ---
     } elseif ($action === 'reject') {
-        $stmt = $conn->prepare("UPDATE withdrawals SET status = 'rejected', processed_at = NOW() WHERE id = ? AND status = 'pending'");
-        $stmt->bind_param("i", $withdrawal_id);
-        if ($stmt->execute() && $stmt->affected_rows > 0) {
+        $stmt = $conn->prepare("UPDATE withdrawals SET status = 'rejected', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'");
+        $stmt->execute([$withdrawal_id]);
+        if ($stmt->rowCount() > 0) {
             $message = "Withdrawal request has been successfully rejected.";
             $message_type = 'success';
         } else {
@@ -61,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
 }
 
 // Fetch all withdrawal requests, showing pending ones first
-$withdrawals_result = $conn->query("SELECT w.*, u.username FROM withdrawals w JOIN users u ON w.user_id = u.id ORDER BY FIELD(w.status, 'pending', 'completed', 'rejected'), w.created_at DESC");
+$withdrawals_result = $conn->query("SELECT w.*, u.username FROM withdrawals w JOIN users u ON w.user_id = u.id ORDER BY CASE w.status WHEN 'pending' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END, w.created_at DESC");
 ?>
 <h2 class="text-3xl font-bold text-yellow-400 mb-6">Withdrawal Requests</h2>
 <?php if ($message): ?><div class="mb-4 p-4 rounded-lg <?php echo $message_type === 'success' ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300'; ?>"><?php echo htmlspecialchars($message); ?></div><?php endif; ?>
@@ -80,11 +69,11 @@ $withdrawals_result = $conn->query("SELECT w.*, u.username FROM withdrawals w JO
             <tbody>
                 <?php
                 if ($withdrawals_result === false) {
-                    echo '<tr><td colspan="5" class="p-4 text-center text-red-400"><strong>Database Error:</strong> ' . $conn->error . '<br><small>Please ensure the `withdrawals` table exists by running the latest install.php.</small></td></tr>';
-                } elseif ($withdrawals_result->num_rows === 0) {
+                    echo '<tr><td colspan="5" class="p-4 text-center text-red-400"><strong>Database Error</strong><br><small>Please ensure the `withdrawals` table exists by running the latest install.php.</small></td></tr>';
+                } elseif ($withdrawals_result->rowCount() === 0) {
                     echo '<tr><td colspan="5" class="p-4 text-center text-gray-400">No withdrawal requests found.</td></tr>';
                 } else {
-                    while($w = $withdrawals_result->fetch_assoc()):
+                    while($w = $withdrawals_result->fetch(PDO::FETCH_ASSOC)):
                 ?>
                 <tr class="border-b border-gray-700 hover:bg-gray-700/50">
                     <td class="p-3 font-semibold"><?php echo htmlspecialchars($w['username']); ?><br><small class="font-normal text-gray-400"><?php echo date('d M Y, h:i A', strtotime($w['created_at'])); ?></small></td>

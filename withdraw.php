@@ -11,9 +11,8 @@ $message = ''; $message_type = '';
 
 // Get current wallet balance for validation and display
 $stmt_wallet = $conn->prepare("SELECT wallet_balance FROM users WHERE id = ?");
-$stmt_wallet->bind_param("i", $user_id);
-$stmt_wallet->execute();
-$current_balance = $stmt_wallet->get_result()->fetch_assoc()['wallet_balance'];
+$stmt_wallet->execute([$user_id]);
+$current_balance = $stmt_wallet->fetch(PDO::FETCH_ASSOC)['wallet_balance'];
 
 // Handle withdrawal request form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['submit_withdrawal'])) {
@@ -29,18 +28,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['submit_withdrawal'])) 
         $message = "Please enter your UPI ID to receive the payment."; $message_type = 'error';
     } else {
         // Insert the request into the database as 'pending'
-        $stmt_insert = $conn->prepare("INSERT INTO withdrawals (user_id, amount, upi_id, status) VALUES (?, ?, ?, 'pending')");
-        if($stmt_insert === false) {
-             $message = "Database Error: " . $conn->error; $message_type = 'error';
-        } else {
-            $stmt_insert->bind_param("ids", $user_id, $amount, $upi_id);
-            if ($stmt_insert->execute()) {
+        try {
+            $stmt_insert = $conn->prepare("INSERT INTO withdrawals (user_id, amount, upi_id, status) VALUES (?, ?, ?, 'pending')");
+            if ($stmt_insert->execute([$user_id, $amount, $upi_id])) {
                 $message = "Your withdrawal request has been submitted successfully! Please wait for the admin to process it.";
                 $message_type = 'success';
             } else {
                 $message = "Database Error: Could not submit your request.";
                 $message_type = 'error';
             }
+        } catch (PDOException $e) {
+            $message = "Database Error: " . $e->getMessage();
+            $message_type = 'error';
         }
     }
 }
@@ -79,4 +78,4 @@ require_once 'common/header.php';
     </form>
 </div>
 
-<?php require_once 'common/bottom.php'; ?>```
+<?php require_once 'common/bottom.php'; ?>

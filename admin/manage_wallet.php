@@ -11,14 +11,12 @@ $user_id = (int)$_GET['user_id'];
 
 // Fetch user details to ensure they exist and to show current balance
 $stmt_user = $conn->prepare("SELECT id, username, wallet_balance FROM users WHERE id = ?");
-$stmt_user->bind_param("i", $user_id);
-$stmt_user->execute();
-$user_result = $stmt_user->get_result();
-if ($user_result->num_rows === 0) {
-    // If user doesn't exist, go back to the user list
+$stmt_user->execute([$user_id]);
+$user = $stmt_user->fetch(PDO::FETCH_ASSOC);
+
+if (!$user) {
     header("Location: user.php"); exit();
 }
-$user = $user_result->fetch_assoc();
 
 // Handle the form submission to adjust the user's balance
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['adjust_balance'])) {
@@ -33,26 +31,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['adjust_balance'])) {
         $message = "Cannot deduct more funds than the user's current balance."; $message_type = 'error';
     } else {
         // Use a transaction for safety
-        $conn->begin_transaction();
+        $conn->beginTransaction();
         try {
             // 1. Update the user's wallet balance
             $new_balance_sql = ($type === 'credit') ? "wallet_balance + ?" : "wallet_balance - ?";
             $stmt_wallet = $conn->prepare("UPDATE users SET wallet_balance = $new_balance_sql WHERE id = ?");
-            $stmt_wallet->bind_param("di", $amount, $user_id);
-            $stmt_wallet->execute();
+            $stmt_wallet->execute([$amount, $user_id]);
 
             // 2. Create a corresponding transaction record for the user's history
             $final_description = "Admin " . ucfirst($type) . ": " . $description;
             $stmt_trans = $conn->prepare("INSERT INTO transactions (user_id, amount, type, description) VALUES (?, ?, ?, ?)");
-            $stmt_trans->bind_param("idss", $user_id, $amount, $type, $final_description);
-            $stmt_trans->execute();
+            $stmt_trans->execute([$user_id, $amount, $type, $final_description]);
 
             $conn->commit();
             $message = "User wallet updated successfully!"; $message_type = 'success';
             // Refresh user data on the page after the update
             $user['wallet_balance'] = ($type === 'credit') ? $user['wallet_balance'] + $amount : $user['wallet_balance'] - $amount;
         } catch (Exception $e) {
-            $conn->rollback();
+            $conn->rollBack();
             $message = "A database error occurred. Operation failed."; $message_type = 'error';
         }
     }

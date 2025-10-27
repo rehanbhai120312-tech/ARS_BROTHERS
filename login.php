@@ -1,4 +1,73 @@
-<?php /* PHP logic remains the same */ require_once 'common/config.php'; $error='';$success=''; if(isset($_SESSION['user_id'])){header("Location: index.php");exit();} if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['signup'])){$username=trim($_POST['username']);$email=trim($_POST['email']);$password=$_POST['password'];if(empty($username)||empty($email)||empty($password)){$error="All fields are required.";}elseif(!filter_var($email,FILTER_VALIDATE_EMAIL)){$error="Invalid email format.";}else{$stmt_check=$conn->prepare("SELECT id FROM users WHERE username = ? OR email = ?");$stmt_check->bind_param("ss",$username,$email);$stmt_check->execute();$stmt_check->store_result();if($stmt_check->num_rows>0){$error="Username or Email already exists.";}else{$hashed_password=password_hash($password,PASSWORD_DEFAULT);$stmt_insert=$conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");$stmt_insert->bind_param("sss",$username,$email,$hashed_password);if($stmt_insert->execute()){$success="Registration successful! You can now log in.";}else{$error="Something went wrong.";}$stmt_insert->close();}$stmt_check->close();}}if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['login'])){$username=trim($_POST['username']);$password=$_POST['password'];if(empty($username)||empty($password)){$error="All fields are required.";}else{$stmt=$conn->prepare("SELECT id, username, password, is_blocked FROM users WHERE username = ?");if($stmt===false){die("Database error. Please run install.php");}$stmt->bind_param("s",$username);$stmt->execute();$result=$stmt->get_result();if($user=$result->fetch_assoc()){if($user['is_blocked']==1){$error="Your account has been blocked.";}elseif(password_verify($password,$user['password'])){session_regenerate_id(true);$_SESSION['user_id']=$user['id'];$_SESSION['username']=$user['username'];header("Location: index.php");exit();}} $error = "Invalid username or password."; $stmt->close();}} ?>
+<?php 
+require_once 'common/config.php'; 
+$error='';
+$success=''; 
+
+if(isset($_SESSION['user_id'])){
+    header("Location: index.php");
+    exit();
+} 
+
+if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['signup'])){
+    $username=trim($_POST['username']);
+    $email=trim($_POST['email']);
+    $password=$_POST['password'];
+    
+    if(empty($username)||empty($email)||empty($password)){
+        $error="All fields are required.";
+    }elseif(!filter_var($email,FILTER_VALIDATE_EMAIL)){
+        $error="Invalid email format.";
+    }else{
+        $stmt_check=$conn->prepare("SELECT id FROM users WHERE username = ? OR email = ?");
+        $stmt_check->execute([$username,$email]);
+        
+        if($stmt_check->fetch()){
+            $error="Username or Email already exists.";
+        }else{
+            $hashed_password=password_hash($password,PASSWORD_DEFAULT);
+            $stmt_insert=$conn->prepare("INSERT INTO users (username, email, password) VALUES (?, ?, ?)");
+            if($stmt_insert->execute([$username,$email,$hashed_password])){
+                $success="Registration successful! You can now log in.";
+            }else{
+                $error="Something went wrong.";
+            }
+        }
+    }
+}
+
+if($_SERVER['REQUEST_METHOD']=='POST'&&isset($_POST['login'])){
+    $username=trim($_POST['username']);
+    $password=$_POST['password'];
+    
+    if(empty($username)||empty($password)){
+        $error="All fields are required.";
+    }else{
+        try{
+            $stmt=$conn->prepare("SELECT id, username, password, is_blocked FROM users WHERE username = ?");
+            $stmt->execute([$username]);
+            $user=$stmt->fetch(PDO::FETCH_ASSOC);
+            
+            if($user){
+                if($user['is_blocked']==1){
+                    $error="Your account has been blocked.";
+                }elseif(password_verify($password,$user['password'])){
+                    session_regenerate_id(true);
+                    $_SESSION['user_id']=$user['id'];
+                    $_SESSION['username']=$user['username'];
+                    header("Location: index.php");
+                    exit();
+                }else{
+                    $error = "Invalid username or password.";
+                }
+            }else{
+                $error = "Invalid username or password.";
+            }
+        }catch(PDOException $e){
+            die("Database error. Please run install.php");
+        }
+    }
+} 
+?>
 <!DOCTYPE html>
 <html lang="en" class="bg-brand-dark text-white">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Login - ARS BROTHERS</title><script src="https://cdn.tailwindcss.com"></script><style>body{-webkit-user-select:none;user-select:none;}</style></head>

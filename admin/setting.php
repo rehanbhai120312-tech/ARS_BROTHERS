@@ -36,22 +36,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // --- Update Database (only if no upload error occurred) ---
         if ($message_type !== 'error') {
             $stmt1 = $conn->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'upi_id'");
-            $stmt1->bind_param("s", $upi_id);
-            $stmt1->execute();
+            $stmt1->execute([$upi_id]);
             
             $stmt2 = $conn->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'upi_qr_code_url'");
-            $stmt2->bind_param("s", $new_qr_code_path);
-            $stmt2->execute();
+            $stmt2->execute([$new_qr_code_path]);
             
             $message = "UPI settings updated successfully!";
             $message_type = 'success';
         }
     }
 }
+
 // Fetch current settings to display in the form
 $settings_result = $conn->query("SELECT * FROM settings WHERE setting_key IN ('upi_id', 'upi_qr_code_url')");
 $settings = [];
-while ($row = $settings_result->fetch_assoc()) { $settings[$row['setting_key']] = $row['setting_value']; }
+while ($row = $settings_result->fetch(PDO::FETCH_ASSOC)) { $settings[$row['setting_key']] = $row['setting_value']; }
 $upi_id_value = $settings['upi_id'] ?? '';
 $upi_qr_url_value = $settings['upi_qr_code_url'] ?? '';
 ?>

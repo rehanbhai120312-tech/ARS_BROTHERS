@@ -1,7 +1,6 @@
 <?php
 // admin/user.php
 
-// This line reliably includes the header, which now correctly includes the database connection.
 require_once __DIR__ . '/common/header.php';
 
 $message = '';
@@ -9,12 +8,17 @@ $message_type = '';
 
 // Handle the block/unblock toggle action
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['toggle_block_status'])) {
-    $user_id = (int)$_POST['user_id']; $current_status = (int)$_POST['current_status'];
+    $user_id = (int)$_POST['user_id']; 
+    $current_status = (int)$_POST['current_status'];
     $new_status = $current_status == 1 ? 0 : 1;
-    $stmt = $conn->prepare("UPDATE users SET is_blocked = ? WHERE id = ?"); $stmt->bind_param("ii", $new_status, $user_id);
-    if ($stmt->execute()) { $action = $new_status == 1 ? 'blocked' : 'unblocked'; $message = "User has been successfully {$action}."; $message_type = 'success'; }
+    
+    $stmt = $conn->prepare("UPDATE users SET is_blocked = ? WHERE id = ?"); 
+    if ($stmt->execute([$new_status, $user_id])) { 
+        $action = $new_status == 1 ? 'blocked' : 'unblocked'; 
+        $message = "User has been successfully {$action}."; 
+        $message_type = 'success'; 
+    }
     else { $message = "Failed to update user status."; $message_type = 'error'; }
-    $stmt->close();
 }
 
 // Fetch all users from the database
@@ -31,11 +35,11 @@ $users_result = $conn->query("SELECT id, username, email, wallet_balance, create
             <tbody>
                 <?php
                 if ($users_result === false) {
-                    echo '<tr><td colspan="4" class="p-4 text-center text-red-400"><strong>Database Error:</strong> ' . $conn->error . '</td></tr>';
-                } elseif ($users_result->num_rows === 0) {
+                    echo '<tr><td colspan="4" class="p-4 text-center text-red-400"><strong>Database Error</strong></td></tr>';
+                } elseif ($users_result->rowCount() === 0) {
                     echo '<tr><td colspan="4" class="p-4 text-center text-gray-400">No users have registered yet.</td></tr>';
                 } else {
-                    while($user = $users_result->fetch_assoc()) {
+                    while($user = $users_result->fetch(PDO::FETCH_ASSOC)) {
                 ?>
                         <tr class="border-b border-gray-700 hover:bg-gray-700/50">
                             <td class="p-3 font-semibold"><?php echo htmlspecialchars($user['username']); ?><br><small class="font-normal text-gray-400"><?php echo htmlspecialchars($user['email']); ?></small></td>
@@ -52,8 +56,8 @@ $users_result = $conn->query("SELECT id, username, email, wallet_balance, create
                             </td>
                         </tr>
                 <?php
-                    } // End while
-                } // End else
+                    }
+                }
                 ?>
             </tbody>
         </table>

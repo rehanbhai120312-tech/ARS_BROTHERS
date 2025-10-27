@@ -3,48 +3,43 @@
 require_once __DIR__ . '/common/header.php';
 $message = ''; $message_type = '';
 
-// =================================================================
-// CRITICAL FIX: The logic now checks for the 'action' from the button
-// =================================================================
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
     $deposit_id = (int)$_POST['deposit_id'];
     $user_id = (int)$_POST['user_id'];
     $amount = (float)$_POST['amount'];
-    $action = $_POST['action']; // This will be 'approve' or 'reject'
+    $action = $_POST['action'];
 
     if ($action === 'approve') {
-        $conn->begin_transaction();
+        $conn->beginTransaction();
         try {
-            $stmt1 = $conn->prepare("UPDATE deposits SET status = 'approved', reviewed_at = NOW() WHERE id = ? AND status = 'pending'");
-            $stmt1->bind_param("i", $deposit_id);
-            $stmt1->execute();
-            // Check if the update was successful before proceeding
-            if($stmt1->affected_rows > 0) {
+            $stmt1 = $conn->prepare("UPDATE deposits SET status = 'approved', reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'");
+            $stmt1->execute([$deposit_id]);
+            
+            if($stmt1->rowCount() > 0) {
                 $stmt2 = $conn->prepare("UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?");
-                $stmt2->bind_param("di", $amount, $user_id);
-                $stmt2->execute();
+                $stmt2->execute([$amount, $user_id]);
+                
                 $desc = "UPI Deposit Approved (TXN ID: " . substr($_POST['txn_id'], -4) . ")";
                 $stmt3 = $conn->prepare("INSERT INTO transactions (user_id, amount, type, description) VALUES (?, ?, 'credit', ?)");
-                $stmt3->bind_param("ids", $user_id, $amount, $desc);
-                $stmt3->execute();
+                $stmt3->execute([$user_id, $amount, $desc]);
+                
                 $conn->commit();
                 $message = "Deposit approved and amount credited successfully.";
                 $message_type = 'success';
             } else {
-                // This request was already processed by another admin or an error occurred
-                $conn->rollback();
+                $conn->rollBack();
                 $message = "This request may have already been processed.";
                 $message_type = 'error';
             }
         } catch (Exception $e) {
-            $conn->rollback();
+            $conn->rollBack();
             $message = "An error occurred: " . $e->getMessage();
             $message_type = 'error';
         }
     } elseif ($action === 'reject') {
-        $stmt = $conn->prepare("UPDATE deposits SET status = 'rejected', reviewed_at = NOW() WHERE id = ? AND status = 'pending'");
-        $stmt->bind_param("i", $deposit_id);
-        if ($stmt->execute() && $stmt->affected_rows > 0) {
+        $stmt = $conn->prepare("UPDATE deposits SET status = 'rejected', reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'");
+        $stmt->execute([$deposit_id]);
+        if ($stmt->rowCount() > 0) {
             $message = "Deposit request has been rejected.";
             $message_type = 'success';
         } else {
@@ -57,12 +52,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['action'])) {
 // Fetch Admin's UPI Details for reference
 $settings_result = $conn->query("SELECT * FROM settings WHERE setting_key IN ('upi_id', 'upi_qr_code_url')");
 $settings = [];
-while ($row = $settings_result->fetch_assoc()) { $settings[$row['setting_key']] = $row['setting_value']; }
+while ($row = $settings_result->fetch(PDO::FETCH_ASSOC)) { $settings[$row['setting_key']] = $row['setting_value']; }
 $admin_upi_id = $settings['upi_id'] ?? 'Not Set';
 $admin_upi_qr_url = $settings['upi_qr_code_url'] ?? '';
 
 // Fetch deposit requests
-$deposits_result = $conn->query("SELECT d.id, d.user_id, d.amount, d.transaction_id, d.screenshot_url, d.status, d.created_at, u.username FROM deposits d JOIN users u ON d.user_id = u.id ORDER BY FIELD(d.status, 'pending', 'approved', 'rejected'), d.created_at DESC");
+$deposits_result = $conn->query("SELECT d.id, d.user_id, d.amount, d.transaction_id, d.screenshot_url, d.status, d.created_at, u.username FROM deposits d JOIN users u ON d.user_id = u.id ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, d.created_at DESC");
 ?>
 <h2 class="text-3xl font-bold text-yellow-400 mb-6">Deposit Requests</h2>
 <?php if ($message): ?><div class="mb-4 p-4 rounded-lg <?php echo $message_type === 'success' ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300'; ?>"><?php echo htmlspecialchars($message); ?></div><?php endif; ?>
@@ -85,7 +80,7 @@ $deposits_result = $conn->query("SELECT d.id, d.user_id, d.amount, d.transaction
         <table class="w-full text-left">
             <thead><tr class="border-b border-gray-700"><th class="p-3">User</th><th class="p-3">Amount</th><th class="p-3">TXN ID</th><th class="p-3">Proof</th><th class="p-3">Status</th><th class="p-3 text-center">Action</th></tr></thead>
             <tbody>
-                <?php if ($deposits_result && $deposits_result->num_rows > 0): while($d = $deposits_result->fetch_assoc()): ?>
+                <?php if ($deposits_result && $deposits_result->rowCount() > 0): while($d = $deposits_result->fetch(PDO::FETCH_ASSOC)): ?>
                 <tr class="border-b border-gray-700 hover:bg-gray-700/50">
                     <td class="p-3 font-semibold"><?php echo htmlspecialchars($d['username']); ?><br><small class="font-normal text-gray-400"><?php echo date('d M Y, h:i A', strtotime($d['created_at'])); ?></small></td>
                     <td class="p-3 font-bold text-green-400"><?php echo format_currency($d['amount']); ?></td>
@@ -94,7 +89,6 @@ $deposits_result = $conn->query("SELECT d.id, d.user_id, d.amount, d.transaction
                     <td class="p-3"><span class="px-2 py-1 text-xs font-semibold rounded-full <?php if($d['status'] == 'pending') echo 'bg-yellow-500 text-yellow-900'; elseif($d['status'] == 'approved') echo 'bg-green-500 text-white'; else echo 'bg-red-500 text-white'; ?>"><?php echo ucfirst($d['status']); ?></span></td>
                     <td class="p-3 text-center">
                         <?php if ($d['status'] === 'pending'): ?>
-                        <!-- CRITICAL FIX: Each button now has a 'name' and a specific 'value' -->
                         <form method="POST" onsubmit="return confirm('Are you sure you want to proceed?')" class="inline-flex space-x-2">
                             <input type="hidden" name="deposit_id" value="<?php echo $d['id']; ?>">
                             <input type="hidden" name="user_id" value="<?php echo $d['user_id']; ?>">

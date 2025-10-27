@@ -9,26 +9,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_profile'])) {
     $username = trim($_POST['username']); $email = trim($_POST['email']);
     if(empty($username) || empty($email)){ $message = "Username and Email cannot be empty."; $message_type = 'error'; }
     else {
-        $stmt = $conn->prepare("UPDATE users SET username = ?, email = ? WHERE id = ?"); $stmt->bind_param("ssi", $username, $email, $user_id);
-        if ($stmt->execute()) { $_SESSION['username'] = $username; $message = "Profile updated successfully!"; $message_type = 'success'; }
-        else { $message = "Error: Username or Email may be taken."; $message_type = 'error'; }
-        $stmt->close();
+        try {
+            $stmt = $conn->prepare("UPDATE users SET username = ?, email = ? WHERE id = ?"); 
+            if ($stmt->execute([$username, $email, $user_id])) { 
+                $_SESSION['username'] = $username; 
+                $message = "Profile updated successfully!"; 
+                $message_type = 'success'; 
+            }
+            else { $message = "Error: Username or Email may be taken."; $message_type = 'error'; }
+        } catch (PDOException $e) {
+            $message = "Error: Username or Email may be taken."; $message_type = 'error';
+        }
     }
 }
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['change_password'])) {
     $current_password = $_POST['current_password']; $new_password = $_POST['new_password'];
     if(empty($current_password) || empty($new_password)){ $message = "Both password fields are required."; $message_type = 'error'; }
     else {
-        $stmt = $conn->prepare("SELECT password FROM users WHERE id = ?"); $stmt->bind_param("i", $user_id); $stmt->execute(); $result = $stmt->get_result()->fetch_assoc();
+        $stmt = $conn->prepare("SELECT password FROM users WHERE id = ?"); 
+        $stmt->execute([$user_id]); 
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
+        
         if ($result && password_verify($current_password, $result['password'])) {
             $hashed_new_password = password_hash($new_password, PASSWORD_DEFAULT);
-            $stmt_update = $conn->prepare("UPDATE users SET password = ? WHERE id = ?"); $stmt_update->bind_param("si", $hashed_new_password, $user_id);
-            if ($stmt_update->execute()) { $message = "Password changed successfully!"; $message_type = 'success'; }
+            $stmt_update = $conn->prepare("UPDATE users SET password = ? WHERE id = ?"); 
+            if ($stmt_update->execute([$hashed_new_password, $user_id])) { 
+                $message = "Password changed successfully!"; 
+                $message_type = 'success'; 
+            }
             else { $message = "Error changing password."; $message_type = 'error'; }
         } else { $message = "Incorrect current password."; $message_type = 'error'; }
     }
 }
-$stmt = $conn->prepare("SELECT username, email FROM users WHERE id = ?"); $stmt->bind_param("i", $user_id); $stmt->execute(); $user = $stmt->get_result()->fetch_assoc();
+
+$stmt = $conn->prepare("SELECT username, email FROM users WHERE id = ?"); 
+$stmt->execute([$user_id]); 
+$user = $stmt->fetch(PDO::FETCH_ASSOC);
+
 require_once 'common/header.php';
 ?>
 <h2 class="text-2xl font-bold text-yellow-400 mb-6">My Profile</h2>

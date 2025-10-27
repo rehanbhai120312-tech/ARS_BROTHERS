@@ -1,10 +1,8 @@
 <?php
 // add_money.php
 
-// The require_once statement must be at the very top to establish the database connection.
 require_once 'common/config.php';
 
-// This block must come after config.php is loaded.
 if (!isset($_SESSION['user_id']) || !filter_var($_SESSION['user_id'], FILTER_VALIDATE_INT) || $_SESSION['user_id'] <= 0) {
     header("Location: login.php");
     exit();
@@ -16,10 +14,10 @@ $message_type = '';
 // Fetch UPI settings from the database for the user to see
 $settings_result = $conn->query("SELECT * FROM settings WHERE setting_key IN ('upi_id', 'upi_qr_code_url')");
 if ($settings_result === false) {
-    die("Database query failed: " . $conn->error);
+    die("Database query failed");
 }
 $settings = [];
-while ($row = $settings_result->fetch_assoc()) {
+while ($row = $settings_result->fetch(PDO::FETCH_ASSOC)) {
     $settings[$row['setting_key']] = $row['setting_value'];
 }
 $upi_id = $settings['upi_id'] ?? 'Admin has not set UPI ID';
@@ -45,7 +43,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['submit_deposit'])) {
             $message = "Error: File is too large. Maximum size is 2MB.";
             $message_type = 'error';
         } else {
-            // THIS IS THE CORRECTED LINE
             $file_extension = strtolower(pathinfo($_FILES['screenshot']['name'], PATHINFO_EXTENSION));
             $unique_filename = "ss_" . $user_id . "_" . bin2hex(random_bytes(8)) . "." . $file_extension;
             $target_file = $upload_dir . $unique_filename;
@@ -69,35 +66,32 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['submit_deposit'])) {
             $message_type = 'error';
         } else {
             $stmt_check = $conn->prepare("SELECT id FROM deposits WHERE transaction_id = ?");
-            $stmt_check->bind_param("s", $transaction_id);
-            $stmt_check->execute();
-            $stmt_check->store_result();
-            if ($stmt_check->num_rows > 0) {
+            $stmt_check->execute([$transaction_id]);
+            
+            if ($stmt_check->fetch()) {
                 $message = "This Transaction ID has already been submitted.";
                 $message_type = 'error';
                 if (file_exists($screenshot_path)) { unlink($screenshot_path); }
             } else {
-                $stmt_insert = $conn->prepare("INSERT INTO deposits (user_id, amount, transaction_id, screenshot_url, status) VALUES (?, ?, ?, ?, 'pending')");
-                if ($stmt_insert === false) {
-                    $message = "Database Prepare Error: " . $conn->error;
-                    $message_type = 'error';
-                } else {
-                    $stmt_insert->bind_param("idss", $user_id, $amount, $transaction_id, $screenshot_path);
-                    if ($stmt_insert->execute()) {
+                try {
+                    $stmt_insert = $conn->prepare("INSERT INTO deposits (user_id, amount, transaction_id, screenshot_url, status) VALUES (?, ?, ?, ?, 'pending')");
+                    if ($stmt_insert->execute([$user_id, $amount, $transaction_id, $screenshot_path])) {
                         $message = "Deposit request submitted! Please wait for approval.";
                         $message_type = 'success';
                     } else {
-                        $message = "Database Execute Error: " . $stmt_insert->error;
+                        $message = "Database Execute Error";
                         $message_type = 'error';
                         if (file_exists($screenshot_path)) { unlink($screenshot_path); }
                     }
+                } catch (PDOException $e) {
+                    $message = "Database Error: " . $e->getMessage();
+                    $message_type = 'error';
                 }
             }
         }
     }
 }
 
-// Now, include the header file
 require_once 'common/header.php';
 ?>
 
