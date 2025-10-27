@@ -1,0 +1,1 @@
+</main></div></div><script>document.addEventListener('contextmenu',e=>e.preventDefault());</script></body></html>
